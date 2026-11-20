@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CLIENT_ID</key>
+	<string>67189063263-gkkr5lmbrgkf0g8oj1e9eooficmjcdr6.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.67189063263-gkkr5lmbrgkf0g8oj1e9eooficmjcdr6</string>
+	<key>API_KEY</key>
+	<string>AIzaSyD49awCjIZg90ncOg1x6_IWe3JMBu3TUtQ</string>
+	<key>GCM_SENDER_ID</key>
+	<string>67189063263</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.costaswaldyr.food-finder</string>
+	<key>PROJECT_ID</key>
+	<string>food-finder-b35dc</string>
+	<key>STORAGE_BUCKET</key>
+	<string>food-finder-b35dc.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false></false>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:67189063263:ios:20f7635a522f00c78865ea</string>
+</dict>
+</plist>
