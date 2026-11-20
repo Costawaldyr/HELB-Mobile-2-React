@@ -1,0 +1,155 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function ownsRecommendation() { return signedIn() && resource.data.author.id == request.auth.uid; }
+
+    match /recommendations/{recommendationId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.author.id == request.auth.uid
+        && request.resource.data.get('likeCount', 0) == 0
+        && request.resource.data.get('likedBy', []).size() == 0;
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentCount'])
+        && ((!('commentCount' in resource.data) && request.resource.data.commentCount == 1)
+          || ('commentCount' in resource.data && request.resource.data.commentCount == resource.data.commentCount + 1));
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount', 'likedBy'])
+        && request.resource.data.likedBy is list
+        && ((request.resource.data.likedBy.hasAll(resource.data.get('likedBy', []))
+            && request.resource.data.likedBy.size() == resource.data.get('likedBy', []).size() + 1
+            && request.resource.data.likedBy.hasAll([request.auth.uid])
+            && !resource.data.get('likedBy', []).hasAll([request.auth.uid])
+            && request.resource.data.get('likeCount', 0) == resource.data.get('likeCount', 0) + 1)
+          || (resource.data.get('likedBy', []).hasAll(request.resource.data.likedBy)
+            && request.resource.data.likedBy.size() == resource.data.get('likedBy', []).size() - 1
+            && resource.data.get('likedBy', []).hasAll([request.auth.uid])
+            && !request.resource.data.likedBy.hasAll([request.auth.uid])
+            && request.resource.data.get('likeCount', 0) == resource.data.get('likeCount', 0) - 1));
+      allow delete: if ownsRecommendation();
+
+      match /comments/{commentId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.author.id == request.auth.uid
+          && request.resource.data.message is string
+          && request.resource.data.message.size() > 0
+          && request.resource.data.message.size() <= 1000;
+        allow update: if signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy', 'likes'])
+          && ((request.resource.data.likedBy.hasAll(resource.data.likedBy)
+              && request.resource.data.likedBy.size() == resource.data.likedBy.size() + 1
+              && request.resource.data.likedBy.hasAll([request.auth.uid])
+              && request.resource.data.likes == resource.data.likes + 1)
+            || (resource.data.likedBy.hasAll(request.resource.data.likedBy)
+              && request.resource.data.likedBy.size() == resource.data.likedBy.size() - 1
+              && !request.resource.data.likedBy.hasAll([request.auth.uid])
+              && request.resource.data.likes == resource.data.likes - 1));
+        allow delete: if false;
+      }
+    }
+
+    match /networkPresence/{presenceId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // Statistiques d'un restaurant : nombre d'avis et somme des notes (note entre 1 et 5).
+    // On n'autorise qu'un avis de plus ou de moins à la fois.
+    match /restaurants/{restaurantId} {
+      function validRatingStep(before, after) {
+        return after - before >= 1 && after - before <= 5;
+      }
+
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'address', 'reviewCount', 'ratingSum', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.address is string
+        && request.resource.data.reviewCount == 1
+        && validRatingStep(0, request.resource.data.ratingSum)
+        && request.resource.data.updatedAt == request.time;
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewCount', 'ratingSum', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && ((request.resource.data.reviewCount == resource.data.reviewCount + 1
+            && validRatingStep(resource.data.ratingSum, request.resource.data.ratingSum))
+          || (request.resource.data.reviewCount == resource.data.reviewCount - 1
+            && request.resource.data.reviewCount >= 0
+            && validRatingStep(request.resource.data.ratingSum, resource.data.ratingSum)));
+      allow delete: if false;
+    }
+
+    // Nom lisible d'un réseau, partagé par un utilisateur Android (un SSID fait 32 octets max)
+    match /networks/{networkId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'sharedBy', 'updatedAt'])
+        && request.resource.data.sharedBy == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 64
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      function recommendationPath() {
+        return /databases/$(database)/documents/recommendations/$(request.resource.data.recommendationId);
+      }
+      function commentPath(commentId) {
+        return /databases/$(database)/documents/recommendations/$(request.resource.data.recommendationId)/comments/$(commentId);
+      }
+      function notificationTargetsActorAndRecipient() {
+        return (request.resource.data.type == 'post_like'
+            && existsAfter(recommendationPath())
+            && getAfter(recommendationPath()).data.author.id == request.resource.data.recipientId
+            && getAfter(recommendationPath()).data.likedBy.hasAll([request.auth.uid]))
+          || (request.resource.data.type == 'comment'
+            && existsAfter(recommendationPath())
+            && getAfter(recommendationPath()).data.author.id == request.resource.data.recipientId
+            && existsAfter(commentPath(request.resource.data.commentId))
+            && getAfter(commentPath(request.resource.data.commentId)).data.author.id == request.auth.uid)
+          || (request.resource.data.type == 'reply'
+            && existsAfter(recommendationPath())
+            && existsAfter(commentPath(request.resource.data.commentId))
+            && getAfter(commentPath(request.resource.data.commentId)).data.author.id == request.auth.uid
+            && ((getAfter(recommendationPath()).data.author.id == request.resource.data.recipientId)
+              || (request.resource.data.parentCommentId is string
+                && existsAfter(commentPath(request.resource.data.parentCommentId))
+                && getAfter(commentPath(request.resource.data.parentCommentId)).data.author.id == request.resource.data.recipientId)))
+          || (request.resource.data.type == 'comment_like'
+            && existsAfter(commentPath(request.resource.data.commentId))
+            && getAfter(commentPath(request.resource.data.commentId)).data.author.id == request.resource.data.recipientId
+            && getAfter(commentPath(request.resource.data.commentId)).data.likedBy.hasAll([request.auth.uid]));
+      }
+
+      allow read: if signedIn() && resource.data.recipientId == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll([
+          'recipientId', 'actorId', 'actorName', 'actorPhotoUrl', 'type',
+          'recommendationId', 'recommendationName', 'commentId', 'parentCommentId', 'message', 'createdAt', 'readAt'
+        ])
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.recipientId != request.auth.uid
+        && request.resource.data.type in ['post_like', 'comment', 'reply', 'comment_like']
+        && request.resource.data.recommendationId is string
+        && ((request.resource.data.type == 'post_like' && request.resource.data.commentId == null)
+          || (request.resource.data.type != 'post_like' && request.resource.data.commentId is string))
+        && notificationTargetsActorAndRecipient()
+        && request.resource.data.message is string
+        && request.resource.data.message.size() <= 300
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.readAt == null;
+      allow update: if signedIn()
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+        && request.resource.data.readAt == request.time;
+      allow delete: if signedIn() && resource.data.recipientId == request.auth.uid;
+    }
+  }
+}
