@@ -43,3 +43,6 @@ example
 # generated native folders
 /ios
 /android
+
+# Comptes de démo (mot de passe des comptes fictifs) : voir scripts/seed
+scripts/seed/.demo-accounts.json
