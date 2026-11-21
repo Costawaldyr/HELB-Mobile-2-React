@@ -12,7 +12,8 @@ Une fiche par étape d'implémentation. Chaque fiche contient : le problème, la
 | 6 | Architecture (screens/, composants par domaine, couches), charte HELB, partage, recherche et tri, page About | [06-architecture-helb.md](06-architecture-helb.md) | ✅ Simulateur iPhone validé, 113 tests |
 | 7 | Notifications de publication (réseau + restaurant aimé), commentaires depuis l'accueil | [07-notifications-commentaires.md](07-notifications-commentaires.md) | ✅ Simulateur iPhone validé, 131 tests |
 | 8 | Commentaires sous le post, notifications push avec son, graphe aux couleurs du logo HELB | [08-commentaires-push-graphe.md](08-commentaires-push-graphe.md) | ✅ 136 tests ; push Android à activer (EAS) |
-| 9 | Nettoyage (dépendances inutiles, README) | à venir | ⏳ |
+| 9 | Données de démo : 50 utilisateurs fictifs, posts, likes, commentaires | [09-donnees-demo.md](09-donnees-demo.md) | ✅ `npm run seed:demo` / `seed:clean` |
+| 10 | Nettoyage (dépendances inutiles, README) | à venir | ⏳ |
 
 ## Architecture générale
 
