@@ -1,4 +1,5 @@
 import {
+  joinNetwork,
   keepNetworkPresence,
   removeNetworkPresence,
   subscribeToNetworkMembers,
@@ -47,7 +48,10 @@ export function useNetworkCommunity(
       });
     };
 
-    if (publishPresence) heartbeat();
+    if (publishPresence) {
+      heartbeat();
+      joinNetwork(networkId, user).catch(() => undefined);
+    }
     const interval = publishPresence
       ? setInterval(heartbeat, PRESENCE_REFRESH_MS)
       : null;

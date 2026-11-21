@@ -6,6 +6,7 @@ import {
 } from "@/constants/firestore";
 import { auth, db } from "@/firebase/firebase";
 import type { NewRecommendation, NotificationType, Recommendation, RecommendationComment, UserProfile } from "@/types/models";
+import { sendPushNotifications } from "@/services/pushService";
 import { toRestaurantId } from "@/utils/restaurantId";
 import { withTimeout } from "@/utils/withTimeout";
 import {
@@ -22,8 +23,10 @@ import {
   increment,
   writeBatch,
   where,
+  limit,
   type DocumentData,
   type DocumentSnapshot,
+  type QueryDocumentSnapshot,
   type Query,
   type Unsubscribe,
 } from "firebase/firestore";
@@ -197,6 +200,8 @@ export async function toggleRecommendationLike(
   userId: string,
 ): Promise<void> {
   const recommendationRef = doc(db, RECOMMENDATIONS_COLLECTION, recommendationId);
+  // Rempli dans la transaction si l'auteur doit être prévenu (push envoyé après)
+  let likePush: { recipientId: string; body: string } | null = null;
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(recommendationRef);
     if (!snapshot.exists()) return;
@@ -214,50 +219,87 @@ export async function toggleRecommendationLike(
       transaction.set(notificationRef, {
         recipientId,
         actorId: userId,
-        actorName: auth.currentUser?.displayName ?? "Un membre",
+        actorName: auth.currentUser?.displayName ?? "A member",
         actorPhotoUrl: auth.currentUser?.photoURL ?? null,
         type: "post_like",
         recommendationId,
-        recommendationName: String(data.restaurantName ?? "une recommandation"),
+        recommendationName: String(data.restaurantName ?? "a recommendation"),
         commentId: null,
         parentCommentId: null,
-        message: `a aimé votre recommandation « ${String(data.restaurantName ?? "")} »`,
+        message: `liked your recommendation "${String(data.restaurantName ?? "")}"`,
         createdAt: serverTimestamp(),
         readAt: null,
       });
+      likePush = { recipientId, body: `liked your recommendation "${String(data.restaurantName ?? "")}"` };
     }
   });
+
+  const push = likePush as { recipientId: string; body: string } | null;
+  if (push) {
+    sendPushNotifications([
+      {
+        recipientId: push.recipientId,
+        title: auth.currentUser?.displayName ?? "A member",
+        body: push.body,
+        recommendationId,
+      },
+    ]).catch(() => undefined);
+  }
 }
 
+
+// Transforme un document "comments/{id}" en commentaire prêt à afficher
+function toComment(item: QueryDocumentSnapshot<DocumentData>): RecommendationComment {
+  const data = item.data({ serverTimestamps: "estimate" });
+  const createdAt = typeof data.createdAt?.toDate === "function"
+    ? data.createdAt.toDate().toISOString()
+    : new Date().toISOString();
+  return {
+    id: item.id,
+    author: data.author,
+    message: String(data.message ?? ""),
+    createdAt,
+    likes: Number(data.likes ?? 0),
+    likedBy: Array.isArray(data.likedBy) ? data.likedBy : [],
+    parentCommentId: typeof data.parentCommentId === "string" ? data.parentCommentId : null,
+  };
+}
+
+function commentsCollection(recommendationId: string) {
+  return collection(db, RECOMMENDATIONS_COLLECTION, recommendationId, "comments");
+}
 
 export function subscribeToRecommendationComments(
   recommendationId: string,
   onData: (comments: RecommendationComment[]) => void,
   onError: OnError,
 ): Unsubscribe {
-  const commentsQuery = query(
-    collection(db, RECOMMENDATIONS_COLLECTION, recommendationId, "comments"),
-    orderBy("createdAt", "asc"),
-  );
+  const commentsQuery = query(commentsCollection(recommendationId), orderBy("createdAt", "asc"));
+  return onSnapshot(commentsQuery, (snapshot) => onData(snapshot.docs.map(toComment)), onError);
+}
 
-  return onSnapshot(commentsQuery, (snapshot) => {
-    const comments = snapshot.docs.map((item) => {
-      const data = item.data();
-      const createdAt = typeof data.createdAt?.toDate === "function"
-        ? data.createdAt.toDate().toISOString()
-        : new Date().toISOString();
-      return {
-        id: item.id,
-        author: data.author,
-        message: String(data.message ?? ""),
-        createdAt,
-        likes: Number(data.likes ?? 0),
-        likedBy: Array.isArray(data.likedBy) ? data.likedBy : [],
-        parentCommentId: typeof data.parentCommentId === "string" ? data.parentCommentId : null,
-      } satisfies RecommendationComment;
-    });
-    onData(comments);
-  }, onError);
+// Les derniers commentaires d'une reco (aperçu dans le fil, comme sur Instagram).
+// On en lit quelques-uns de plus pour pouvoir écarter les réponses sans index composite.
+export function subscribeToLatestComments(
+  recommendationId: string,
+  count: number,
+  onData: (comments: RecommendationComment[]) => void,
+): Unsubscribe {
+  const latestQuery = query(
+    commentsCollection(recommendationId),
+    orderBy("createdAt", "desc"),
+    limit(count * 3),
+  );
+  return onSnapshot(
+    latestQuery,
+    (snapshot) => {
+      const topLevel = snapshot.docs.map(toComment).filter((comment) => !comment.parentCommentId);
+      // Du plus ancien au plus récent, pour lire dans l'ordre de la conversation
+      onData(topLevel.slice(0, count).reverse());
+    },
+    // L'aperçu est un bonus : en cas d'erreur, on n'affiche simplement rien
+    () => onData([]),
+  );
 }
 
 export async function createRecommendationComment(
@@ -292,15 +334,15 @@ export async function createRecommendationComment(
     recipients.set(recommendationAuthorId, {
       type: parentCommentId ? "reply" : "comment",
       message: parentCommentId
-        ? `a répondu à un commentaire sur votre recommandation « ${recommendation.restaurantName} »`
-        : `a commenté votre recommandation « ${recommendation.restaurantName} »`,
+        ? `replied to a comment on your recommendation "${recommendation.restaurantName}"`
+        : `commented on your recommendation "${recommendation.restaurantName}"`,
     });
   }
   const parentAuthorId = String(parentAuthor?.id ?? "");
   if (parentCommentId && parentAuthorId && parentAuthorId !== user.id) {
     recipients.set(parentAuthorId, {
       type: "reply",
-      message: `a répondu à votre commentaire sur « ${recommendation.restaurantName} »`,
+      message: `replied to your comment on "${recommendation.restaurantName}"`,
     });
   }
   recipients.forEach(({ type, message }, recipientId) => {
@@ -310,13 +352,23 @@ export async function createRecommendationComment(
       user,
       type,
       recommendationId,
-      String(recommendation.restaurantName ?? "une recommandation"),
+      String(recommendation.restaurantName ?? "a recommendation"),
       message,
       commentRef.id,
       parentCommentId,
     ));
   });
   await withTimeout(batch.commit(), SAVE_TIMEOUT_MS, SAVE_ERROR_MESSAGE);
+
+  // Push pour l'auteur de la reco / du commentaire (sans bloquer si l'envoi échoue)
+  sendPushNotifications(
+    [...recipients].map(([recipientId, { message: body }]) => ({
+      recipientId,
+      title: user.name,
+      body,
+      recommendationId,
+    })),
+  ).catch(() => undefined);
 }
 
 export async function toggleRecommendationCommentLike(
@@ -340,14 +392,14 @@ export async function toggleRecommendationCommentLike(
     const recipientId = String(comment.author?.id ?? "");
     if (!hasLiked && recipientId && recipientId !== userId) {
       const recommendationName = recommendationSnapshot.exists()
-        ? String(recommendationSnapshot.data().restaurantName ?? "une recommandation")
-        : "une recommandation";
+        ? String(recommendationSnapshot.data().restaurantName ?? "a recommendation")
+        : "a recommendation";
       const notificationRef = doc(collection(db, NOTIFICATIONS_COLLECTION));
       transaction.set(notificationRef, notificationData(
         recipientId,
         {
           id: userId,
-          name: auth.currentUser?.displayName ?? "Un membre",
+          name: auth.currentUser?.displayName ?? "A member",
           email: auth.currentUser?.email ?? "",
           initial: auth.currentUser?.displayName?.slice(0, 1) ?? "U",
           photoUrl: auth.currentUser?.photoURL ?? null,
@@ -355,7 +407,7 @@ export async function toggleRecommendationCommentLike(
         "comment_like",
         recommendationId,
         recommendationName,
-        `a aimé votre commentaire sur « ${recommendationName} »`,
+        `liked your comment on "${recommendationName}"`,
         commentId,
       ));
     }

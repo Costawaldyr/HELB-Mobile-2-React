@@ -7,15 +7,20 @@ Une fiche par étape d'implémentation. Chaque fiche contient : le problème, la
 | 1 | POC Wi-Fi : identifier le réseau sur iOS et Android | [01-poc-wifi.md](01-poc-wifi.md) | ✅ Simulateur iPhone validé, test Android réel à faire |
 | 2 | Modèle Firestore + nombre d'avis par restaurant | [02-modele-firestore.md](02-modele-firestore.md) | ✅ Code, règles déployées, 96 tests |
 | 3 | Vue du réseau d'utilisateurs + barre d'onglets compacte | [03-vue-reseau.md](03-vue-reseau.md) | ✅ Simulateur iPhone validé, 101 tests |
-| 4 | Notification de nouvelle recommandation sur le réseau | à venir | ⏳ |
-| 5 | Nettoyage (langue de l'UI, dépendances inutiles, README) | à venir | ⏳ |
+| 4 | Refonte UI/UX sobre (tokens, arrondis faibles, images sans arrondi) | [04-ui-ux.md](04-ui-ux.md) | ✅ Simulateur iPhone validé |
+| 5 | Design moderne, header commun, graphe SVG, retour utilisateur, 9 bugs corrigés | [05-design-moderne.md](05-design-moderne.md) | ✅ Simulateur iPhone validé, 107 tests |
+| 6 | Architecture (screens/, composants par domaine, couches), charte HELB, partage, recherche et tri, page About | [06-architecture-helb.md](06-architecture-helb.md) | ✅ Simulateur iPhone validé, 113 tests |
+| 7 | Notifications de publication (réseau + restaurant aimé), commentaires depuis l'accueil | [07-notifications-commentaires.md](07-notifications-commentaires.md) | ✅ Simulateur iPhone validé, 131 tests |
+| 8 | Commentaires sous le post, notifications push avec son, graphe aux couleurs du logo HELB | [08-commentaires-push-graphe.md](08-commentaires-push-graphe.md) | ✅ 136 tests ; push Android à activer (EAS) |
+| 9 | Nettoyage (dépendances inutiles, README) | à venir | ⏳ |
 
 ## Architecture générale
 
 ```mermaid
 flowchart LR
     subgraph App["App React Native (Expo SDK 58)"]
-        R["src/app<br/>écrans (Expo Router)"] --> H["src/hooks<br/>état + temps réel"]
+        A["src/app<br/>routes (Expo Router)"] --> R["src/screens<br/>écrans *Screen.tsx"]
+        R --> H["src/hooks<br/>état + temps réel"]
         H --> S["src/services<br/>accès Firestore / réseau"]
         R --> C["src/components<br/>UI réutilisable"]
         S --> U["src/utils<br/>fonctions pures testées"]
@@ -27,7 +32,8 @@ flowchart LR
 
 | Dossier | Contenu | Règle |
 |---|---|---|
-| `src/app/` | Écrans (une route = un fichier) | Pas de logique Firestore directe : passer par les hooks |
+| `src/app/` | Routes Expo Router (2 lignes chacune) | Aucune logique : `export { default } from "@/screens/..."` |
+| `src/screens/` | Écrans `*Screen.tsx`, rangés par domaine | Pas de logique Firestore directe : passer par les hooks |
 | `src/hooks/` | `useNetwork`, `useNetworkName`, `useRestaurantStats`… | Gèrent l'état et les abonnements temps réel |
 | `src/services/` | Lecture/écriture Firestore, détection réseau | Une fonction = une opération |
 | `src/utils/` | Fonctions pures (`toRestaurantId`, `normalizeSsid`…) | Couvertes par des tests unitaires |

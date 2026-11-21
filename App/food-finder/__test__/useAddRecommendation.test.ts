@@ -1,7 +1,7 @@
 import { MAX_PHOTOS } from "@/constants/recommendation";
 import { useAddRecommendation } from "@/hooks/useAddRecommendation";
 import { pickPhotos } from "@/services/imageService";
-import { getCurrentLocation } from "@/services/locationService";
+import { getCurrentLocation, LocationError } from "@/services/locationService";
 import { createRecommendation } from "@/services/recommendationService";
 import type { UserProfile } from "@/types/models";
 import { act, renderHook } from "@testing-library/react-native";
@@ -10,7 +10,12 @@ jest.mock("@/services/recommendationService", () => ({
   createRecommendation: jest.fn(),
 }));
 jest.mock("@/services/imageService", () => ({ pickPhotos: jest.fn() }));
+// Les notifications sont envoyées en arrière-plan : testées séparément
+jest.mock("@/services/postNotificationService", () => ({
+  notifyNewRecommendation: jest.fn(() => Promise.resolve(0)),
+}));
 jest.mock("@/services/locationService", () => ({
+  ...jest.requireActual("@/services/locationService"),
   getCurrentLocation: jest.fn(),
 }));
 
@@ -227,9 +232,9 @@ describe("useAddRecommendation - photos and location", () => {
     });
   });
 
-  it("returns a message when the location permission is denied", async () => {
+  it("returns the message and the reason when the location permission is denied", async () => {
     (getCurrentLocation as jest.Mock).mockRejectedValue(
-      new Error("Allow location access to use your current position."),
+      new LocationError("Allow location access to use your current position.", "permission-denied"),
     );
     const { result } = await renderHook(() =>
       useAddRecommendation({ user: USER, networkId: "public-abc", networkName: "HELB" }),
@@ -240,6 +245,23 @@ describe("useAddRecommendation - photos and location", () => {
       message = await result.current.actions.fillCurrentLocation();
     });
 
-    expect(message).toBe("Allow location access to use your current position.");
+    expect(message).toEqual({
+      message: "Allow location access to use your current position.",
+      reason: "permission-denied",
+    });
+  });
+
+  it("returns a generic failure for unexpected errors", async () => {
+    (getCurrentLocation as jest.Mock).mockRejectedValue(new Error("boom"));
+    const { result } = await renderHook(() =>
+      useAddRecommendation({ user: USER, networkId: "public-abc", networkName: "HELB" }),
+    );
+
+    let message;
+    await act(async () => {
+      message = await result.current.actions.fillCurrentLocation();
+    });
+
+    expect(message).toEqual({ message: "Could not get your position.", reason: "unavailable" });
   });
 });

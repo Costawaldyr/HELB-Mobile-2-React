@@ -1,4 +1,4 @@
-import HomeHeader from "@/components/HomeHeader";
+import HomeHeader from "@/components/home/HomeHeader";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
 describe("HomeHeader", () => {
@@ -9,7 +9,7 @@ describe("HomeHeader", () => {
     );
 
     expect(screen.getByText("3")).toBeOnTheScreen();
-    await fireEvent.press(screen.getByLabelText("3 notifications non lues"));
+    await fireEvent.press(screen.getByLabelText("Notifications, 3 unread"));
 
     expect(onNotificationPress).toHaveBeenCalledTimes(1);
   });

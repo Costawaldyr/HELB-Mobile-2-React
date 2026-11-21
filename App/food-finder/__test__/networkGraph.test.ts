@@ -1,6 +1,6 @@
 import type { NetworkMember } from "@/services/networkPresenceService";
 import type { Recommendation } from "@/types/models";
-import { buildNetworkGraph, isSharedRestaurant } from "@/utils/networkGraph";
+import { buildNetworkGraph, isCommonRestaurant } from "@/utils/networkGraph";
 
 // Le graphe relie les membres d'un réseau aux restaurants qu'ils ont recommandés
 function recommendation(
@@ -43,8 +43,8 @@ describe("buildNetworkGraph", () => {
     expect(graph.restaurants).toHaveLength(1);
     expect(graph.restaurants[0].recommendedBy.map((member) => member.id)).toEqual(["alice", "bob"]);
     expect(graph.restaurants[0].averageRating).toBe(4);
-    expect(graph.sharedRestaurantCount).toBe(1);
-    expect(isSharedRestaurant(graph.restaurants[0])).toBe(true);
+    expect(graph.commonRestaurantCount).toBe(1);
+    expect(isCommonRestaurant(graph.restaurants[0])).toBe(true);
   });
 
   it("counts a member only once per restaurant", () => {
@@ -54,7 +54,7 @@ describe("buildNetworkGraph", () => {
     );
 
     expect(graph.restaurants[0].recommendedBy).toHaveLength(1);
-    expect(graph.sharedRestaurantCount).toBe(0);
+    expect(graph.commonRestaurantCount).toBe(0);
   });
 
   it("merges active members and authors, active members first", () => {

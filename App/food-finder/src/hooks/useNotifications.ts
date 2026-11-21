@@ -25,13 +25,16 @@ export function useNotifications(userId: string | null) {
       () => setState({
         userId,
         notifications: [],
-        error: "Impossible de charger les notifications.",
+        error: "Could not load notifications.",
       }),
     );
   }, [userId]);
 
-  const currentState = state.userId === userId ? state : EMPTY_STATE;
+  // loaded : la première réponse de Firestore est arrivée (sert à ne pas annoncer
+  // comme "nouvelles" les notifications déjà là à l'ouverture de l'app)
+  const loaded = Boolean(userId) && state.userId === userId;
+  const currentState = loaded ? state : EMPTY_STATE;
   const unreadCount = currentState.notifications.filter((notification) => !notification.readAt).length;
 
-  return { ...currentState, unreadCount };
+  return { ...currentState, unreadCount, loaded };
 }

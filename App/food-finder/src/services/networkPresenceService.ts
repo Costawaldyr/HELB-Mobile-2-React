@@ -1,4 +1,4 @@
-import { NETWORK_PRESENCE_COLLECTION } from "@/constants/firestore";
+import { NETWORK_MEMBERS_COLLECTION, NETWORK_PRESENCE_COLLECTION } from "@/constants/firestore";
 import { db } from "@/firebase/firebase";
 import type { UserProfile } from "@/types/models";
 import {
@@ -42,6 +42,17 @@ export function keepNetworkPresence(networkId: string, user: UserProfile) {
     platform: Platform.OS,
     lastSeen: serverTimestamp(),
   });
+}
+
+// Mémorise que l'utilisateur fait partie de ce réseau (une fois par ouverture de l'app).
+// Contrairement à la présence, ce document n'est jamais supprimé : il permet de prévenir
+// les membres d'une nouvelle recommandation même quand ils ne sont pas connectés.
+export function joinNetwork(networkId: string, user: UserProfile) {
+  return setDoc(
+    doc(db, NETWORK_MEMBERS_COLLECTION, `${networkId}_${user.id}`),
+    { networkId, userId: user.id, name: user.name, lastSeen: serverTimestamp() },
+    { merge: true },
+  );
 }
 
 export function removeNetworkPresence(networkId: string, userId: string) {

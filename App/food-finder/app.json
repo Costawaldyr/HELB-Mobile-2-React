@@ -35,7 +35,12 @@
           "imageWidth": 76
         }
       ],
-      "expo-location",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "FoodFinder uses your location to fill in the address of the restaurant you recommend."
+        }
+      ],
       "expo-secure-store",
       "@react-native-firebase/app",
       "@react-native-firebase/auth",
@@ -45,6 +50,16 @@
           "ios": {
             "useFrameworks": "dynamic"
           }
+        }
+      ],
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser",
+      [
+        "expo-notifications",
+        {
+          "color": "#12406B",
+          "defaultChannel": "default"
         }
       ]
     ],

@@ -1,10 +1,2 @@
-import { View, Text } from 'react-native'
-import React from 'react'
-
-export default function about() {
-  return (
-    <View>
-      <Text>about</Text>
-    </View>
-  )
-}
+// Route Expo Router : le contenu de l'écran est dans src/screens/about/AboutScreen.tsx
+export { default } from "@/screens/about/AboutScreen";

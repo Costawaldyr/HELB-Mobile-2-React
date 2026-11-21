@@ -27,7 +27,15 @@ export interface RecommendationComment {
   parentCommentId: string | null;
 }
 
-export type NotificationType = "post_like" | "comment" | "reply" | "comment_like";
+export type NotificationType =
+  | "post_like"
+  | "comment"
+  | "reply"
+  | "comment_like"
+  // Quelqu'un a publié une recommandation sur un réseau Wi-Fi dont je suis membre
+  | "network_post"
+  // Quelqu'un a publié sur un restaurant que j'ai aimé dans une autre recommandation
+  | "restaurant_post";
 
 export interface AppNotification {
   id: string;
