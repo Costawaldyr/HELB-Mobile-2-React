@@ -13,3 +13,10 @@ jest.mock("@expo/vector-icons", () => {
   const Icon = ({ name }: { name: string }) => React.createElement(Text, null, name);
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon, Feather: Icon };
 });
+
+// Le retour haptique est natif : dans Jest on le remplace par des fonctions vides
+jest.mock("expo-haptics", () => ({
+  selectionAsync: jest.fn(() => Promise.resolve()),
+  notificationAsync: jest.fn(() => Promise.resolve()),
+  NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
+}));

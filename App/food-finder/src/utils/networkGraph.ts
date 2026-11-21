@@ -28,10 +28,10 @@ export type NetworkGraph = {
   restaurants: GraphRestaurant[];
   activeCount: number;
   // Restaurants recommandés par au moins 2 personnes différentes
-  sharedRestaurantCount: number;
+  commonRestaurantCount: number;
 };
 
-const SHARED_MIN_MEMBERS = 2;
+const COMMON_MIN_MEMBERS = 2;
 
 // Construit le graphe réseau → membres → restaurants à partir des données déjà chargées.
 // `recommendations` doit être triée de la plus récente à la plus ancienne (sortByNewest).
@@ -103,12 +103,12 @@ export function buildNetworkGraph(
     members,
     restaurants,
     activeCount: activeMembers.length,
-    sharedRestaurantCount: restaurants.filter(
-      (restaurant) => restaurant.recommendedBy.length >= SHARED_MIN_MEMBERS,
+    commonRestaurantCount: restaurants.filter(
+      (restaurant) => restaurant.recommendedBy.length >= COMMON_MIN_MEMBERS,
     ).length,
   };
 }
 
-export function isSharedRestaurant(restaurant: GraphRestaurant): boolean {
-  return restaurant.recommendedBy.length >= SHARED_MIN_MEMBERS;
+export function isCommonRestaurant(restaurant: GraphRestaurant): boolean {
+  return restaurant.recommendedBy.length >= COMMON_MIN_MEMBERS;
 }

@@ -1,6 +1,7 @@
 import { MAX_PHOTOS } from "@/constants/recommendation";
 import { pickPhotos } from "@/services/imageService";
-import { getCurrentLocation } from "@/services/locationService";
+import { getCurrentLocation, LocationError, type LocationFailureReason } from "@/services/locationService";
+import { notifyNewRecommendation } from "@/services/postNotificationService";
 import { createRecommendation } from "@/services/recommendationService";
 import { toRestaurantId } from "@/utils/restaurantId";
 import type { RecommendationLocation, UserProfile } from "@/types/models";
@@ -20,6 +21,9 @@ type Params = {
 
 // Résultat de submit : l'écran décide comment l'afficher (Alert, toast...)
 export type SubmitResult = { ok: true } | { ok: false; message: string };
+
+// Échec de "Use my current location" : message + raison (pour proposer les Réglages)
+export type LocationFailure = { message: string; reason: LocationFailureReason };
 
 const EMPTY_LOCATION: RecommendationLocation = {
   latitude: null,
@@ -72,16 +76,17 @@ export function useAddRecommendation({ user, networkId, networkName }: Params) {
     setPhotos((current) => current.filter((_, i) => i !== index));
   }
 
-  // Renvoie un message d'erreur à afficher, ou null si tout va bien
-  async function fillCurrentLocation(): Promise<string | null> {
+  // Renvoie l'échec à afficher, ou null si la position a été remplie
+  async function fillCurrentLocation(): Promise<LocationFailure | null> {
     setIsLocating(true);
     try {
       setLocation(await getCurrentLocation());
       return null;
     } catch (error) {
-      return error instanceof Error
-        ? error.message
-        : "Could not get your position.";
+      if (error instanceof LocationError) {
+        return { message: error.message, reason: error.reason };
+      }
+      return { message: "Could not get your position.", reason: "unavailable" };
     } finally {
       setIsLocating(false);
     }
@@ -119,8 +124,9 @@ export function useAddRecommendation({ user, networkId, networkName }: Params) {
     setIsSubmitting(true);
     try {
       const address = location.address.trim();
-      await createRecommendation({
-        restaurantId: toRestaurantId(restaurantName.trim(), address),
+      const restaurantId = toRestaurantId(restaurantName.trim(), address);
+      const recommendationId = await createRecommendation({
+        restaurantId,
         restaurantName: restaurantName.trim(),
         description: description.trim(),
         imageUrls: photos,
@@ -129,6 +135,12 @@ export function useAddRecommendation({ user, networkId, networkName }: Params) {
         location: { ...location, address },
         author: { id: user.id, name: user.name, avatarUrl: user.photoUrl },
       });
+      // Prévenir le réseau et les personnes qui aiment ce restaurant, sans faire attendre
+      // l'utilisateur : un échec ici ne doit pas annuler la publication.
+      notifyNewRecommendation(
+        { id: recommendationId, restaurantId, restaurantName: restaurantName.trim(), networkId },
+        user,
+      ).catch(() => undefined);
       reset();
       return { ok: true };
     } catch (error) {

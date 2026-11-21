@@ -1,7 +1,7 @@
-import AddRecommendationScreen from "@/app/(tabs)/add-recommendation";
-import HomeScreen from "@/app/(tabs)/index";
-import MyRecommendationScreen from "@/app/(tabs)/my-recommendation";
-import ProfileScreen from "@/app/(tabs)/profile";
+import AddRecommendationScreen from "@/screens/recommendation/AddRecommendationScreen";
+import HomeScreen from "@/screens/home/HomeScreen";
+import MyRecommendationScreen from "@/screens/recommendation/MyRecommendationsScreen";
+import ProfileScreen from "@/screens/profile/ProfileScreen";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMyRecommendations } from "@/hooks/useMyRecommendations";
 import { useNetwork } from "@/hooks/useNetwork";
@@ -137,7 +137,7 @@ describe("Home screen", () => {
     givenRecommendations([RECOMMENDATION]);
     await render(<HomeScreen />);
 
-    expect(screen.getByText("Welcome, Costa")).toBeOnTheScreen();
+    expect(screen.getByText(/Hi Costa/)).toBeOnTheScreen();
     expect(screen.getAllByText("HELB Campus").length).toBeGreaterThan(0);
     expect(screen.getByText("Pizzeria Roma")).toBeOnTheScreen();
   });
@@ -166,7 +166,7 @@ describe("Home screen", () => {
       screen.getByLabelText("Pizzeria Roma, rated 4 out of 5"),
     );
 
-    expect(router.push).toHaveBeenCalledWith("/recommendation/r1");
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/recommendation/[id]", params: { id: "r1" } });
   });
 });
 

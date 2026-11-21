@@ -18,12 +18,14 @@ export function useNetworkName(network: DetectedNetwork | null, userId: string |
     return subscribeToNetworkName(networkId, (shared) => setState({ networkId, shared }));
   }, [networkId]);
 
-  // On n'écrit que si le nom a changé, pas à chaque détection (toutes les 5 s)
-  const sharedName = state.networkId === networkId ? state.shared?.name ?? null : null;
+  // On attend d'avoir lu le nom déjà enregistré avant d'écrire (bug corrigé : on écrivait
+  // à chaque ouverture), puis on n'écrit que si le nom a changé.
+  const isLoaded = state.networkId === networkId;
+  const sharedName = isLoaded ? state.shared?.name ?? null : null;
   useEffect(() => {
-    if (!networkId || !localName || !userId || localName === sharedName) return;
+    if (!isLoaded || !networkId || !localName || !userId || localName === sharedName) return;
     shareNetworkName(networkId, localName, userId).catch(() => undefined);
-  }, [networkId, localName, userId, sharedName]);
+  }, [isLoaded, networkId, localName, userId, sharedName]);
 
   if (!networkId) {
     return { name: null, isSharedName: false };

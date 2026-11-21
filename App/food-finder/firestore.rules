@@ -50,6 +50,26 @@ service cloud.firestore {
       }
     }
 
+    // Membres permanents d'un réseau (pour prévenir d'une nouvelle recommandation)
+    match /networkMembers/{memberId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && memberId == request.resource.data.networkId + '_' + request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['networkId', 'userId', 'name', 'lastSeen']);
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // Jeton push de chaque utilisateur : seul le propriétaire écrit ; les autres le lisent
+    // pour lui envoyer une notification (limite connue : voir docs/08)
+    match /pushTokens/{userId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && userId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
+        && request.resource.data.token is string;
+      allow delete: if signedIn() && userId == request.auth.uid;
+    }
+
     match /networkPresence/{presenceId} {
       allow read: if signedIn();
       allow create, update: if signedIn() && request.resource.data.userId == request.auth.uid;
@@ -125,7 +145,16 @@ service cloud.firestore {
           || (request.resource.data.type == 'comment_like'
             && existsAfter(commentPath(request.resource.data.commentId))
             && getAfter(commentPath(request.resource.data.commentId)).data.author.id == request.resource.data.recipientId
-            && getAfter(commentPath(request.resource.data.commentId)).data.likedBy.hasAll([request.auth.uid]));
+            && getAfter(commentPath(request.resource.data.commentId)).data.likedBy.hasAll([request.auth.uid]))
+          // Nouvelle reco sur le réseau : seul l'auteur prévient, et seulement un membre de CE réseau
+          || (request.resource.data.type == 'network_post'
+            && exists(recommendationPath())
+            && get(recommendationPath()).data.author.id == request.auth.uid
+            && exists(/databases/$(database)/documents/networkMembers/$(get(recommendationPath()).data.network.id + '_' + request.resource.data.recipientId)))
+          // Nouvelle reco sur un restaurant aimé : seul l'auteur de la reco peut prévenir
+          || (request.resource.data.type == 'restaurant_post'
+            && exists(recommendationPath())
+            && get(recommendationPath()).data.author.id == request.auth.uid);
       }
 
       allow read: if signedIn() && resource.data.recipientId == request.auth.uid;
@@ -136,10 +165,10 @@ service cloud.firestore {
         ])
         && request.resource.data.actorId == request.auth.uid
         && request.resource.data.recipientId != request.auth.uid
-        && request.resource.data.type in ['post_like', 'comment', 'reply', 'comment_like']
+        && request.resource.data.type in ['post_like', 'comment', 'reply', 'comment_like', 'network_post', 'restaurant_post']
         && request.resource.data.recommendationId is string
-        && ((request.resource.data.type == 'post_like' && request.resource.data.commentId == null)
-          || (request.resource.data.type != 'post_like' && request.resource.data.commentId is string))
+        && ((request.resource.data.type in ['post_like', 'network_post', 'restaurant_post'] && request.resource.data.commentId == null)
+          || (request.resource.data.type in ['comment', 'reply', 'comment_like'] && request.resource.data.commentId is string))
         && notificationTargetsActorAndRecipient()
         && request.resource.data.message is string
         && request.resource.data.message.size() <= 300

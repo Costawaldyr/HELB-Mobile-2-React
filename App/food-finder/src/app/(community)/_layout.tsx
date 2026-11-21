@@ -5,6 +5,8 @@ export default function CommunityLayout() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="network-community" />
       <Stack.Screen name="member/[id]" />
+      <Stack.Screen name="restaurants" />
+      <Stack.Screen name="members" />
     </Stack>
   );
 }

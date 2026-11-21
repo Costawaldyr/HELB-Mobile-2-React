@@ -1,7 +1,11 @@
-import { TabBar } from "@/components/TabBar/TabBar";
+import { TabBar } from "@/components/navigation/TabBar";
+import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { Tabs } from "expo-router";
 
 const TabLayout = () => {
+  // Monté seulement une fois connecté : enregistre le jeton push et gère le toucher d'une notification
+  usePushNotifications();
+
   return (
     <Tabs
       screenOptions={{ headerShown: false }}

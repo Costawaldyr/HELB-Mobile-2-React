@@ -1,4 +1,4 @@
-import RatingPicker from "@/components/RecommendationForm/RatingPicker";
+import RatingPicker from "@/components/recommendation/form/RatingPicker";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
 describe("RatingPicker", () => {
