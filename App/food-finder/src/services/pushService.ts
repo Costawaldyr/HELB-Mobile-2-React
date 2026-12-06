@@ -4,7 +4,7 @@ import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
-import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { doc, getDoc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { Platform } from "react-native";
 
 // Notifications push : elles arrivent même quand l'app est fermée, avec le son du téléphone.
@@ -41,7 +41,7 @@ export function configureForegroundNotifications() {
 function getProjectId(): string | null {
   const fromEas = Constants.easConfig?.projectId;
   const fromConfig = Constants.expoConfig?.extra?.eas?.projectId;
-  return (fromEas ?? fromConfig ?? null) as string | null;
+  return fromEas || fromConfig || process.env.EXPO_PUBLIC_EAS_PROJECT_ID || null;
 }
 
 export type PushRegistration =
@@ -50,6 +50,12 @@ export type PushRegistration =
 
 // Demande la permission, crée le canal Android (avec son) et enregistre le jeton dans Firestore
 export async function registerForPushNotifications(userId: string): Promise<PushRegistration> {
+  if (Platform.OS !== "ios" && Platform.OS !== "android") return { status: "error" };
+
+  const projectId = getProjectId();
+  if (!projectId) return { status: "no-project" };
+  const platform = Platform.OS;
+
   if (Platform.OS === "android") {
     // Android 13+ : le canal doit exister AVANT de demander la permission
     await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
@@ -68,15 +74,23 @@ export async function registerForPushNotifications(userId: string): Promise<Push
   // Les jetons push n'existent que sur un vrai téléphone
   if (!Device.isDevice) return { status: "simulator" };
 
-  const projectId = getProjectId();
-  if (!projectId) return { status: "no-project" };
-
   try {
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
-    await setDoc(doc(db, PUSH_TOKENS_COLLECTION, userId), {
-      token,
-      platform: Platform.OS,
-      updatedAt: serverTimestamp(),
+    const tokenRef = doc(db, PUSH_TOKENS_COLLECTION, userId);
+    await runTransaction(db, async (transaction) => {
+      const previous = (await transaction.get(tokenRef)).data();
+      const tokensByPlatform: Partial<Record<"ios" | "android", string>> = {
+        ...previous?.tokensByPlatform,
+      };
+      if (
+        (previous?.platform === "ios" || previous?.platform === "android")
+        && typeof previous.token === "string"
+      ) {
+        const previousPlatform: "ios" | "android" = previous.platform;
+        tokensByPlatform[previousPlatform] = previous.token;
+      }
+      tokensByPlatform[platform] = token;
+      transaction.set(tokenRef, { token, platform, tokensByPlatform, updatedAt: serverTimestamp() });
     });
     return { status: "registered", token };
   } catch {
@@ -85,26 +99,35 @@ export async function registerForPushNotifications(userId: string): Promise<Push
 }
 
 // Construit les messages de l'API Expo (fonction pure, testée)
-export function buildExpoMessages(messages: PushMessage[], tokens: Map<string, string>) {
+export function buildExpoMessages(messages: PushMessage[], tokens: ReadonlyMap<string, readonly string[]>) {
   return messages
-    .filter((message) => tokens.has(message.recipientId))
-    .map((message) => ({
-      to: tokens.get(message.recipientId),
+    .flatMap((message) => (tokens.get(message.recipientId) ?? []).map((token) => ({
+      to: token,
       title: message.title,
       body: message.body,
       sound: "default",
+      priority: "high",
       channelId: ANDROID_CHANNEL_ID,
       data: { recommendationId: message.recommendationId },
-    }));
+    })));
 }
 
-async function getTokens(recipientIds: string[]): Promise<Map<string, string>> {
+async function getTokens(recipientIds: string[]): Promise<Map<string, string[]>> {
   const unique = [...new Set(recipientIds)];
   const snapshots = await Promise.all(unique.map((id) => getDoc(doc(db, PUSH_TOKENS_COLLECTION, id))));
-  const tokens = new Map<string, string>();
+  const tokens = new Map<string, string[]>();
   snapshots.forEach((snapshot, index) => {
-    const token = snapshot.data()?.token;
-    if (typeof token === "string") tokens.set(unique[index], token);
+    const data = snapshot.data();
+    if (!data) return;
+
+    const deviceTokens = [data.tokensByPlatform?.ios, data.tokensByPlatform?.android];
+    if (data.platform === "ios") deviceTokens[0] = data.token;
+    if (data.platform === "android") deviceTokens[1] = data.token;
+    if (!data.platform) deviceTokens.push(data.token);
+
+    tokens.set(unique[index], [...new Set(deviceTokens.filter(
+      (token): token is string => typeof token === "string" && token.length > 0,
+    ))]);
   });
   return tokens;
 }
@@ -117,10 +140,20 @@ export async function sendPushNotifications(messages: PushMessage[]): Promise<vo
   const expoMessages = buildExpoMessages(messages, tokens);
 
   for (let start = 0; start < expoMessages.length; start += MAX_MESSAGES_PER_REQUEST) {
-    await fetch(EXPO_PUSH_URL, {
+    const response = await fetch(EXPO_PUSH_URL, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify(expoMessages.slice(start, start + MAX_MESSAGES_PER_REQUEST)),
     });
+    if (!response.ok) {
+      console.warn("Expo push request failed", response.status);
+      continue;
+    }
+    const result: { data?: { status: string; details?: { error?: string } }[] } = await response.json();
+    for (const ticket of result.data ?? []) {
+      if (ticket.status === "error") {
+        console.warn("Expo push notification rejected", ticket.details?.error ?? "unknown");
+      }
+    }
   }
 }

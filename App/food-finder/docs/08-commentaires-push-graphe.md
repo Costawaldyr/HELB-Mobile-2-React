@@ -70,8 +70,9 @@ Le code est prêt, mais un jeton push Expo exige un **identifiant de projet EAS*
 ```bash
 npx eas-cli@latest login
 npx eas-cli@latest init                # ajoute extra.eas.projectId dans app.json
-npx eas-cli@latest credentials         # Android → Google Service Account Key (FCM V1)
-npx expo prebuild --clean && npx expo run:android
+npx eas-cli@latest credentials -p android  # clé FCM V1 du projet Firebase Android
+npx eas-cli@latest credentials -p ios      # clé APNs du bundle iOS
+npx firebase-tools deploy --only firestore:rules
 ```
 
 | Plateforme | Possible ? |
@@ -80,13 +81,15 @@ npx expo prebuild --clean && npx expo run:android
 | **iOS** | ❌ Pas sans **compte Apple Developer payant** (APNs). Sans lui, l'iPhone garde les notifications **dans l'app** (cloche, badge, toast) |
 | Simulateur | Les jetons push n'existent pas : `registerForPushNotifications` renvoie `simulator` sans erreur |
 
-Tant que `projectId` manque, `registerForPushNotifications` renvoie `no-project` et l'app continue normalement.
+Pour un projet EAS déjà lié, `EXPO_PUBLIC_EAS_PROJECT_ID` peut aussi fournir son UUID. Après la configuration des clés, installe une build native signée sur chaque téléphone, connecte le même compte et autorise les notifications. Ferme l'app normalement sur les deux téléphones puis, depuis un autre compte, ajoute un commentaire à une recommandation du compte destinataire. Vérifie les bannières système et ouvre la recommandation en touchant la notification. Les réglages de notifications du téléphone et le mode Concentration peuvent modifier l'affichage.
+
+Tant que `projectId` manque, `registerForPushNotifications` renvoie `no-project`.
 
 ### Sécurité
 
 | Règle `pushTokens/{uid}` | Effet |
 |---|---|
-| Écriture seulement par le propriétaire (`uid == auth.uid`), champs `token`, `platform`, `updatedAt` | Personne ne peut remplacer le jeton d'un autre |
+| Écriture seulement par le propriétaire (`uid == auth.uid`), champs `token`, `platform`, `tokensByPlatform`, `updatedAt` | Personne ne peut remplacer le jeton d'un autre |
 | Lecture par tout utilisateur connecté | Nécessaire pour qu'un téléphone envoie le push à un autre (pas de serveur) |
 
 **Limite assumée** : un utilisateur connecté peut lire le jeton des autres et leur envoyer un push. La bonne solution est d'envoyer depuis une Cloud Function (serveur), mais elle demande le plan Firebase payant (Blaze).

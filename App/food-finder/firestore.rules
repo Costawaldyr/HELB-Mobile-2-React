@@ -65,8 +65,13 @@ service cloud.firestore {
     match /pushTokens/{userId} {
       allow read: if signedIn();
       allow create, update: if signedIn() && userId == request.auth.uid
-        && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
-        && request.resource.data.token is string;
+        && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt', 'tokensByPlatform'])
+        && request.resource.data.token is string
+        && (!('tokensByPlatform' in request.resource.data)
+          || (request.resource.data.tokensByPlatform is map
+            && request.resource.data.tokensByPlatform.keys().hasOnly(['ios', 'android'])
+            && request.resource.data.tokensByPlatform.get('ios', '') is string
+            && request.resource.data.tokensByPlatform.get('android', '') is string));
       allow delete: if signedIn() && userId == request.auth.uid;
     }
 

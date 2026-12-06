@@ -6,8 +6,10 @@ import { Platform } from "react-native";
 
 // Doc : https://docs.expo.dev/versions/v58.0.0/sdk/location/
 
-// Une position GPS en intérieur peut ne jamais arriver : on n'attend pas plus de 10 s
+// Une position GPS en intérieur peut ne jamais arriver : on limite le délai d’attente
 const POSITION_TIMEOUT_MS = 10_000;
+const ANDROID_POSITION_TIMEOUT_MS = 20_000;
+const GEOCODING_TIMEOUT_MS = 4_000;
 // Position mémorisée par le téléphone acceptée si elle a moins de 5 minutes
 const LAST_KNOWN_MAX_AGE_MS = 5 * 60 * 1000;
 
@@ -29,7 +31,7 @@ export class LocationError extends Error {
 
 async function ensurePermission() {
   const permission = await Location.requestForegroundPermissionsAsync();
-  if (permission.granted) return;
+  if (permission.granted) return permission;
   if (!permission.canAskAgain) {
     throw new LocationError(
       "Location access is blocked. Allow it in the Settings app.",
@@ -54,15 +56,15 @@ async function ensureServicesEnabled() {
 }
 
 // Position fraîche si possible, sinon la dernière position connue du téléphone
-async function readPosition(): Promise<Location.LocationObject> {
+async function readPosition(accuracy: Location.Accuracy): Promise<Location.LocationObject> {
   try {
     return await withTimeout(
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-      POSITION_TIMEOUT_MS,
+      Location.getCurrentPositionAsync({ accuracy }),
+      Platform.OS === "android" ? ANDROID_POSITION_TIMEOUT_MS : POSITION_TIMEOUT_MS,
       "Position timeout",
     );
   } catch {
-    const lastKnown = await Location.getLastKnownPositionAsync({ maxAge: LAST_KNOWN_MAX_AGE_MS });
+    const lastKnown = await Location.getLastKnownPositionAsync({ maxAge: LAST_KNOWN_MAX_AGE_MS }).catch(() => null);
     if (lastKnown) return lastKnown;
     throw new LocationError(
       "Could not get your position. Move near a window or type the address.",
@@ -74,14 +76,21 @@ async function readPosition(): Promise<Location.LocationObject> {
 // Position GPS actuelle + adresse lisible (géocodage inverse), sur iOS et Android.
 // Lance une LocationError avec un message affichable et la raison de l'échec.
 export async function getCurrentLocation(): Promise<RecommendationLocation> {
-  await ensurePermission();
+  const permission = await ensurePermission();
   await ensureServicesEnabled();
 
-  const { latitude, longitude } = (await readPosition()).coords;
+  const accuracy = Platform.OS === "android" && permission.android?.accuracy === "fine"
+    ? Location.Accuracy.High
+    : Location.Accuracy.Balanced;
+  const { latitude, longitude } = (await readPosition(accuracy)).coords;
 
   // Le géocodage peut échouer (pas d'internet, service Android absent) :
   // on garde au moins les coordonnées, affichées à la place de l'adresse
-  const places = await Location.reverseGeocodeAsync({ latitude, longitude }).catch(() => []);
+  const places = await withTimeout(
+    Location.reverseGeocodeAsync({ latitude, longitude }),
+    GEOCODING_TIMEOUT_MS,
+    "Address lookup timeout",
+  ).catch(() => []);
   const address = formatAddress(places[0]) || formatCoordinates(latitude, longitude);
 
   return { latitude, longitude, address };

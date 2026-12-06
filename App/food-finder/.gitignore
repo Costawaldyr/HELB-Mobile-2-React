@@ -46,3 +46,4 @@ example
 
 # Comptes de démo (mot de passe des comptes fictifs) : voir scripts/seed
 scripts/seed/.demo-accounts.json
+google-services.json
